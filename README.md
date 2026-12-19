@@ -1,12 +1,13 @@
 # Jogo de Adivinhação no Kubernetes (k3d + Helm)
 
-Reimplementação no Kubernetes da tarefa da Unidade I (Docker Compose do
-[guess_game](https://github.com/ana-delfino/docker_guess_game)). O sistema roda no **k3d**, é instalado
+Implementação do [jogo de adivinhação](https://github.com/fams/guess_game) usando Kubernetes. O sistema roda no **k3d**, é instalado
 por um **Helm chart**, usa imagens publicadas no Docker Hub e escala backend e frontend com **HPA**.
+
+A documentação original do jogo está em [README-REPO-JOGO.md](README-REPO-JOGO.md).
 
 - Imagens (amd64 e arm64, sem necessidade de rebuild):
   - [`anapsdelfino/guess-game-backend:1.1.0`](https://hub.docker.com/r/anapsdelfino/guess-game-backend)
-  - [`anapsdelfino/guess-game-frontend:1.1.0`](https://hub.docker.com/r/anapsdelfino/guess-game-frontend)
+  - [`anapsdelfino/guess-game-frontendA documentação original do jogo está em [README-REPO-JOGO.md](README-REPO-JOGO.md).:1.1.0`](https://hub.docker.com/r/anapsdelfino/guess-game-frontend)
 
 
 ## Arquitetura
