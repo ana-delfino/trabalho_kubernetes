@@ -7,8 +7,7 @@ por um **Helm chart**, usa imagens publicadas no Docker Hub e escala backend e f
 - Imagens (amd64 e arm64, sem necessidade de rebuild):
   - [`anapsdelfino/guess-game-backend:1.1.0`](https://hub.docker.com/r/anapsdelfino/guess-game-backend)
   - [`anapsdelfino/guess-game-frontend:1.1.0`](https://hub.docker.com/r/anapsdelfino/guess-game-frontend)
-- Tudo que é aplicado no cluster está em [`k8s/`](k8s/).
-- As escolhas seguem a [proposta de boas práticas Dia 0, Dia 1 e Dia 2](#comparação-com-a-proposta-de-boas-práticas).
+
 
 ## Arquitetura
 
