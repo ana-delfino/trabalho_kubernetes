@@ -1,0 +1,95 @@
+# Valores padrão do chart guess-game.
+# Qualquer valor pode ser trocado na instalação, sem editar este arquivo:
+#   helm upgrade --install guess-game k8s/helm/guess-game -n guess-game --set backend.hpa.maxReplicas=8
+
+# Usuário do Docker Hub onde estão as imagens do backend e do frontend
+dockerhubUser: anapsdelfino
+
+# ---------------- Banco de dados (PostgreSQL) ----------------
+postgres:
+  image:
+    repository: postgres
+    tag: "18-alpine"           # versão sempre definida, nunca "latest"
+  auth:
+    user: postgres
+    database: postgres
+    # Vazio = senha aleatória gerada na primeira instalação e mantida nos upgrades.
+    # Para definir uma: --set postgres.auth.password=...
+    password: ""
+    # true = o chart não cria o Secret; ele já deve existir (usado na instalação sem Helm)
+    existingSecret: false
+  storage:
+    size: 1Gi
+    storageClass: ""           # vazio = StorageClass padrão (local-path no k3d)
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits:   { cpu: 500m, memory: 512Mi }
+
+# ---------------- Backend (Flask + Gunicorn) ----------------
+backend:
+  image:
+    name: guess-game-backend
+    tag: "1.1.0"
+  replicas: 3                  # usado só se o HPA estiver desligado
+  gunicornArgs: "--workers=2 --threads=2 --timeout=30 --access-logfile=- --worker-tmp-dir=/tmp"
+  resources:                   # o HPA calcula a % de CPU sobre o "requests"
+    requests: { cpu: 100m, memory: 128Mi }
+    limits:   { cpu: 500m, memory: 256Mi }
+  hpa:
+    enabled: true
+    minReplicas: 3
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 70
+  pdb:
+    maxUnavailable: 1
+
+# ---------------- Frontend (React servido pelo NGINX) ----------------
+frontend:
+  image:
+    name: guess-game-frontend
+    tag: "1.1.0"
+  replicas: 3                  # usado só se o HPA estiver desligado
+  service:
+    type: NodePort
+    nodePort: 30080            # o k3d mapeia localhost:8080 para esta porta
+  resources:
+    requests: { cpu: 50m, memory: 32Mi }
+    limits:   { cpu: 200m, memory: 128Mi }
+  hpa:
+    enabled: true
+    minReplicas: 3
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 70
+  pdb:
+    maxUnavailable: 1
+
+# ---------------- Backup diário do banco (pg_dump) ----------------
+backup:
+  enabled: true
+  schedule: "0 3 * * *"        # todo dia às 03:00 (horário do cluster, UTC)
+  keep: 7                      # quantos arquivos manter no PVC
+  storage:
+    size: 1Gi
+    storageClass: ""
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits:   { cpu: 200m, memory: 256Mi }
+
+# ---------------- Isolamento e limites do namespace ----------------
+networkPolicies:
+  enabled: true                # entrada e saída liberadas só onde é preciso (ver networkpolicies.yaml)
+
+# Recusa Pods do namespace com imagem sem versão ou com a tag "latest".
+# Usa ValidatingAdmissionPolicy, disponível a partir do Kubernetes 1.30; em versões antigas é ignorada.
+imagePolicy:
+  enabled: true
+
+resourceQuota:
+  enabled: true
+  hard:
+    requests.cpu: "3"
+    requests.memory: 3Gi
+    limits.cpu: "10"
+    limits.memory: 6Gi
+    pods: "30"
+    persistentvolumeclaims: "3"

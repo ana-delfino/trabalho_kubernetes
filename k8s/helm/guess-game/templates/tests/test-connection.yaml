@@ -1,0 +1,34 @@
+# helm test guess-game -n guess-game : cria um jogo pela API, passando pelo frontend
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ include "gg.fullname" . }}-test
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gg.labels" . | nindent 4 }}
+    app.kubernetes.io/component: test
+  annotations:
+    "helm.sh/hook": test
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  securityContext:
+    runAsUser: 65534
+    runAsNonRoot: true
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: create-game
+      image: busybox:1.36
+      command:
+        - sh
+        - -c
+        - >-
+          wget -qO- --header='Content-Type: application/json'
+          --post-data='{"password":"helm"}'
+          http://{{ include "gg.fullname" . }}-frontend/api/create | grep game_id
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: { drop: ["ALL"] }

@@ -1,0 +1,20 @@
+# Exemplo que DEVE SER RECUSADO: imagem sem versão (cumpre o Pod Security, mas não a política de imagem).
+# kubectl apply --dry-run=server -f k8s/exemplos/pod-sem-versao.yaml
+# => Error ... Toda imagem precisa de uma versão definida ...
+apiVersion: v1
+kind: Pod
+metadata:
+  name: exemplo-sem-versao
+  namespace: guess-game
+spec:
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65534
+    seccompProfile: { type: RuntimeDefault }
+  containers:
+    - name: busybox
+      image: busybox
+      command: ["sleep", "3600"]
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities: { drop: ["ALL"] }

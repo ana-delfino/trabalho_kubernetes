@@ -1,0 +1,28 @@
+{{- if .Values.resourceQuota.enabled }}
+# Teto de recursos do namespace: uma aplicação não consome o cluster inteiro.
+# Cabem os dois HPAs no máximo (10 backends e 6 frontends), mais o backup, com folga.
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: {{ include "gg.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gg.labels" . | nindent 4 }}
+spec:
+  hard:
+    {{- toYaml .Values.resourceQuota.hard | nindent 4 }}
+---
+# Valores padrão para qualquer container criado sem requests/limits (ex.: o Pod de teste do Helm)
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: {{ include "gg.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gg.labels" . | nindent 4 }}
+spec:
+  limits:
+    - type: Container
+      defaultRequest: { cpu: 50m, memory: 32Mi }
+      default:        { cpu: 200m, memory: 128Mi }
+{{- end }}

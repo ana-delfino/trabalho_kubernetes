@@ -1,0 +1,90 @@
+{{- if .Values.backup.enabled }}
+{{- $name := printf "%s-backup" (include "gg.fullname" .) -}}
+{{- $pg := printf "%s-postgres" (include "gg.fullname" .) -}}
+# Disco dos backups, separado do disco do banco
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gg.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep   # os backups sobrevivem ao "helm uninstall"
+spec:
+  accessModes: ["ReadWriteOnce"]
+  {{- with .Values.backup.storage.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.backup.storage.size }}
+---
+# Backup diário: pg_dump compactado no PVC acima, mantendo os {{ .Values.backup.keep }} mais recentes.
+# Rodar agora: kubectl create job -n {{ .Release.Namespace }} --from=cronjob/{{ $name }} backup-agora
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gg.labels" . | nindent 4 }}
+    app.kubernetes.io/component: backup
+spec:
+  schedule: {{ .Values.backup.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            {{- include "gg.labels" . | nindent 12 }}
+            app.kubernetes.io/component: backup
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext:
+            runAsUser: 70
+            runAsGroup: 70
+            fsGroup: 70
+          containers:
+            - name: pg-dump
+              image: "{{ .Values.postgres.image.repository }}:{{ .Values.postgres.image.tag }}"
+              imagePullPolicy: IfNotPresent
+              env:
+                - name: PGHOST
+                  value: {{ $pg }}
+                - name: PGUSER
+                  valueFrom: { secretKeyRef: { name: {{ $pg }}, key: POSTGRES_USER } }
+                - name: PGPASSWORD
+                  valueFrom: { secretKeyRef: { name: {{ $pg }}, key: POSTGRES_PASSWORD } }
+                - name: PGDATABASE
+                  valueFrom: { secretKeyRef: { name: {{ $pg }}, key: POSTGRES_DB } }
+              command:
+                - sh
+                - -c
+                - |
+                  set -eo pipefail
+                  FILE=/backup/guess-game-$(date +%Y%m%d-%H%M%S).sql.gz
+                  # --clean --if-exists: o arquivo recria as tabelas na restauração
+                  pg_dump --clean --if-exists | gzip > "$FILE"
+                  echo "backup criado: $FILE ($(du -h "$FILE" | cut -f1))"
+                  ls -1t /backup/*.sql.gz | tail -n +{{ add .Values.backup.keep 1 }} | xargs -r rm -v --
+                  echo "backups no disco:"; ls -lh /backup
+              resources:
+                {{- toYaml .Values.backup.resources | nindent 16 }}
+              securityContext:
+                readOnlyRootFilesystem: true
+                {{- include "gg.containerSecurity" . | nindent 16 }}
+              volumeMounts:
+                - name: backup
+                  mountPath: /backup
+          volumes:
+            - name: backup
+              persistentVolumeClaim:
+                claimName: {{ $name }}
+{{- end }}

@@ -1,0 +1,12 @@
+# Exemplo que DEVE SER RECUSADO: container rodando como root.
+# kubectl apply --dry-run=server -f k8s/exemplos/pod-root.yaml
+# => Error ... violates PodSecurity "restricted:latest" ...
+apiVersion: v1
+kind: Pod
+metadata:
+  name: exemplo-root
+  namespace: guess-game
+spec:
+  containers:
+    - name: nginx
+      image: nginx:1.28-alpine

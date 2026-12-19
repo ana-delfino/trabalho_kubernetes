@@ -1,0 +1,970 @@
+# GERADO por scripts/render-manifests.sh a partir de k8s/helm/guess-game. Não edite à mão.
+---
+# Source: guess-game/templates/networkpolicies.yaml
+# O namespace sozinho não isola a rede. Por padrão, nenhum Pod do namespace recebe nem envia
+# tráfego; as políticas abaixo liberam só o necessário. (O k3s aplica NetworkPolicy com o kube-router.)
+#
+#   entrada:  qualquer origem → frontend:8080 → backend:5000 → postgres:5432 ← backup
+#   saída:    todos → DNS do cluster; frontend → backend; backend e backup → postgres; teste → frontend
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: guess-game-default-deny
+  namespace: guess-game
+  labels:
+    app.kubernetes.io/name: guess-game
+    app.kubernetes.io/instance: guess-game
+    app.kubernetes.io/version: "1.1.0"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: guess-game-1.0.0
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress", "Egress"]
+
+---
+# Source: guess-game/templates/networkpolicies.yaml
+# Todos os Pods podem consultar o DNS do cluster (CoreDNS), senão nenhum nome de Service resolve
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: guess-game-allow-dns
+  namespace: guess-game
+  labels:
+    app.kubernetes.io/name: guess-game
+    app.kubernetes.io/instance: guess-game
+    app.kubernetes.io/version: "1.1.0"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: guess-game-1.0.0
+spec:
+  podSelector: {}
+  policyTypes: ["Egress"]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - { protocol: UDP, port: 53 }
+        - { protocol: TCP, port: 53 }
+
+---
+# Source: guess-game/templates/networkpolicies.yaml
+# Frontend: recebe de qualquer origem (é a porta de entrada, via NodePort) e só sai para o backend
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: guess-game-frontend
+  namespace: guess-game
+  labels:
+    app.kubernetes.io/name: guess-game
+    app.kubernetes.io/instance: guess-game
+    app.kubernetes.io/version: "1.1.0"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: guess-game-1.0.0
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: guess-game
+      app.kubernetes.io/instance: guess-game
+      app.kubernetes.io/component: frontend
+  policyTypes: ["Ingress", "Egress"]
+  ingress:
+    - ports:
+        - port: 8080
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: guess-game
+              app.kubernetes.io/instance: guess-game
+              app.kubernetes.io/component: backend
+      ports:
+        - port: 5000
+
+---
+# Source: guess-game/templates/networkpolicies.yaml
+# Backend: recebe só do frontend e só sai para o banco
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: guess-game-backend
+  namespace: guess-game
+  labels:
+    app.kubernetes.io/name: guess-game
+    app.kubernetes.io/instance: guess-game
+    app.kubernetes.io/version: "1.1.0"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: guess-game-1.0.0
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: guess-game
+      app.kubernetes.io/instance: guess-game
+      app.kubernetes.io/component: backend
+  policyTypes: ["Ingress", "Egress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: guess-game
+              app.kubernetes.io/instance: guess-game
+              app.kubernetes.io/component: frontend
+      ports:
+        - port: 5000
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: guess-game
+              app.kubernetes.io/instance: guess-game
+              app.kubernetes.io/component: postgres
+      ports:
+        - port: 5432
+
+---
+# Source: guess-game/templates/networkpolicies.yaml
+# Postgres: recebe só do backend e do backup; não sai para lugar nenhum (além do DNS)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: guess-game-postgres
+  namespace: guess-game
+  labels:
+    app.kubernetes.io/name: guess-game
+    app.kubernetes.io/instance: guess-game
+    app.kubernetes.io/version: "1.1.0"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: guess-game-1.0.0
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: guess-game
+      app.kubernetes.io/instance: guess-game
+      app.kubernetes.io/component: postgres
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: guess-game
+              app.kubernetes.io/instance: guess-game
+              app.kubernetes.io/component: backend
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: guess-game
+              app.kubernetes.io/instance: guess-game
+              app.kubernetes.io/component: backup
+      ports:
+        - port: 5432
+
+---
+# Source: guess-game/templates/networkpolicies.yaml
+# Backup: só sai para o banco
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: guess-game-backup
+  namespace: guess-game
+  labels:
+    app.kubernetes.io/name: guess-game
+    app.kubernetes.io/instance: guess-game
+    app.kubernetes.io/version: "1.1.0"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: guess-game-1.0.0
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: guess-game
+      app.kubernetes.io/instance: guess-game
+      app.kubernetes.io/component: backup
+  policyTypes: ["Egress"]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: guess-game
+              app.kubernetes.io/instance: guess-game
+              app.kubernetes.io/component: postgres
+      ports:
+        - port: 5432
+
+---
+# Source: guess-game/templates/networkpolicies.yaml
+# Pod do "helm test": só sai para o frontend
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: guess-game-test
+  namespace: guess-game
+  labels:
+    app.kubernetes.io/name: guess-game
+    app.kubernetes.io/instance: guess-game
+    app.kubernetes.io/version: "1.1.0"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: guess-game-1.0.0
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: guess-game
+      app.kubernetes.io/instance: guess-game
+      app.kubernetes.io/component: test
+  policyTypes: ["Egress"]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: guess-game
+              app.kubernetes.io/instance: guess-game
+              app.kubernetes.io/component: frontend
+      ports:
+        - port: 8080
+
+---
+# Source: guess-game/templates/resourcequota.yaml
+# Teto de recursos do namespace: uma aplicação não consome o cluster inteiro.
+# Cabem os dois HPAs no máximo (10 backends e 6 frontends), mais o backup, com folga.
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: guess-game
+  namespace: guess-game
+  labels:
+    app.kubernetes.io/name: guess-game
+    app.kubernetes.io/instance: guess-game
+    app.kubernetes.io/version: "1.1.0"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: guess-game-1.0.0
+spec:
+  hard:
+    limits.cpu: "10"
+    limits.memory: 6Gi
+    persistentvolumeclaims: "3"
+    pods: "30"
+    requests.cpu: "3"
+    requests.memory: 3Gi
+
+---
+# Source: guess-game/templates/resourcequota.yaml
+# Valores padrão para qualquer container criado sem requests/limits (ex.: o Pod de teste do Helm)
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: guess-game
+  namespace: guess-game
+  labels:
+    app.kubernetes.io/name: guess-game
+    app.kubernetes.io/instance: guess-game
+    app.kubernetes.io/version: "1.1.0"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: guess-game-1.0.0
+spec:
+  limits:
+    - type: Container
+      defaultRequest: { cpu: 50m, memory: 32Mi }
+      default:        { cpu: 200m, memory: 128Mi }
+
+---
+# Source: guess-game/templates/backend.yaml
+# PDB: numa manutenção de nó (kubectl drain), no máximo 1 réplica do backend sai por vez.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: guess-game-backend
+  namespace: guess-game
+  labels:
+    app.kubernetes.io/name: guess-game
+    app.kubernetes.io/instance: guess-game
+    app.kubernetes.io/version: "1.1.0"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: guess-game-1.0.0
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: guess-game
+      app.kubernetes.io/instance: guess-game
+      app.kubernetes.io/component: backend
+
+---
+# Source: guess-game/templates/frontend.yaml
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: guess-game-frontend
+  namespace: guess-game
+  labels:
+    app.kubernetes.io/name: guess-game
+    app.kubernetes.io/instance: guess-game
+    app.kubernetes.io/version: "1.1.0"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: guess-game-1.0.0
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: guess-game
+      app.kubernetes.io/instance: guess-game
+      app.kubernetes.io/component: frontend
+
+---
+# Source: guess-game/templates/backend.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: guess-game-backend
+  namespace: guess-game
+  labels:
+    app.kubernetes.io/name: guess-game
+    app.kubernetes.io/instance: guess-game
+    app.kubernetes.io/version: "1.1.0"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: guess-game-1.0.0
+automountServiceAccountToken: false
+
+---
+# Source: guess-game/templates/frontend.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: guess-game-frontend
+  namespace: guess-game
+  labels:
+    app.kubernetes.io/name: guess-game
+    app.kubernetes.io/instance: guess-game
+    app.kubernetes.io/version: "1.1.0"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: guess-game-1.0.0
+automountServiceAccountToken: false
+
+---
+# Source: guess-game/templates/postgres.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: guess-game-postgres
+  namespace: guess-game
+  labels:
+    app.kubernetes.io/name: guess-game
+    app.kubernetes.io/instance: guess-game
+    app.kubernetes.io/version: "1.1.0"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: guess-game-1.0.0
+automountServiceAccountToken: false
+
+---
+# Source: guess-game/templates/backend.yaml
+# Configuração não sensível do backend (a senha vem do Secret do Postgres).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: guess-game-backend
+  namespace: guess-game
+  labels:
+    app.kubernetes.io/name: guess-game
+    app.kubernetes.io/instance: guess-game
+    app.kubernetes.io/version: "1.1.0"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: guess-game-1.0.0
+data:
+  FLASK_APP: run.py
+  FLASK_DB_TYPE: postgres
+  FLASK_DB_HOST: guess-game-postgres
+  FLASK_DB_PORT: "5432"
+  GUNICORN_CMD_ARGS: "--workers=2 --threads=2 --timeout=30 --access-logfile=- --worker-tmp-dir=/tmp"
+
+---
+# Source: guess-game/templates/frontend.yaml
+# Configuração do NGINX: serve o React e encaminha /api ao Service do backend.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: guess-game-frontend-nginx
+  namespace: guess-game
+  labels:
+    app.kubernetes.io/name: guess-game
+    app.kubernetes.io/instance: guess-game
+    app.kubernetes.io/version: "1.1.0"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: guess-game-1.0.0
+data:
+  default.conf: |
+    server {
+        listen 8080;
+        server_name _;
+
+        # Frontend React (SPA): rotas como /maker e /breaker caem no index.html
+        location / {
+            root /usr/share/nginx/html;
+            index index.html;
+            try_files $uri $uri/ /index.html;
+        }
+
+        # API: /api/create -> backend:/create | /api/guess/<id> -> backend:/guess/<id>
+        # O Service do backend distribui as requisições entre as réplicas.
+        location /api/ {
+            proxy_pass http://guess-game-backend:5000/;
+            proxy_http_version 1.1;
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $scheme;
+            proxy_next_upstream error timeout http_502 http_503 http_504;
+            proxy_connect_timeout 3s;
+        }
+
+        location = /nginx-health {
+            access_log off;
+            default_type text/plain;
+            return 200 "ok\n";
+        }
+    }
+
+---
+# Source: guess-game/templates/backup.yaml
+# Disco dos backups, separado do disco do banco
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: guess-game-backup
+  namespace: guess-game
+  labels:
+    app.kubernetes.io/name: guess-game
+    app.kubernetes.io/instance: guess-game
+    app.kubernetes.io/version: "1.1.0"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: guess-game-1.0.0
+  annotations:
+    helm.sh/resource-policy: keep   # os backups sobrevivem ao "helm uninstall"
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 1Gi
+
+---
+# Source: guess-game/templates/backend.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: guess-game-backend
+  namespace: guess-game
+  labels:
+    app.kubernetes.io/name: guess-game
+    app.kubernetes.io/instance: guess-game
+    app.kubernetes.io/version: "1.1.0"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: guess-game-1.0.0
+    app.kubernetes.io/component: backend
+spec:
+  type: ClusterIP           # só acessível dentro do cluster; o NGINX do frontend faz o proxy
+  selector:
+    app.kubernetes.io/name: guess-game
+    app.kubernetes.io/instance: guess-game
+    app.kubernetes.io/component: backend
+  ports:
+    - name: http
+      port: 5000
+      targetPort: http
+
+---
+# Source: guess-game/templates/frontend.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: guess-game-frontend
+  namespace: guess-game
+  labels:
+    app.kubernetes.io/name: guess-game
+    app.kubernetes.io/instance: guess-game
+    app.kubernetes.io/version: "1.1.0"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: guess-game-1.0.0
+    app.kubernetes.io/component: frontend
+spec:
+  type: NodePort
+  selector:
+    app.kubernetes.io/name: guess-game
+    app.kubernetes.io/instance: guess-game
+    app.kubernetes.io/component: frontend
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      nodePort: 30080
+
+---
+# Source: guess-game/templates/postgres.yaml
+# Service headless: nome DNS estável do banco (guess-game-postgres), sem porta exposta fora do cluster.
+apiVersion: v1
+kind: Service
+metadata:
+  name: guess-game-postgres
+  namespace: guess-game
+  labels:
+    app.kubernetes.io/name: guess-game
+    app.kubernetes.io/instance: guess-game
+    app.kubernetes.io/version: "1.1.0"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: guess-game-1.0.0
+    app.kubernetes.io/component: postgres
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: guess-game
+    app.kubernetes.io/instance: guess-game
+    app.kubernetes.io/component: postgres
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: postgres
+
+---
+# Source: guess-game/templates/backend.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: guess-game-backend
+  namespace: guess-game
+  labels:
+    app.kubernetes.io/name: guess-game
+    app.kubernetes.io/instance: guess-game
+    app.kubernetes.io/version: "1.1.0"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: guess-game-1.0.0
+    app.kubernetes.io/component: backend
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: guess-game
+      app.kubernetes.io/instance: guess-game
+      app.kubernetes.io/component: backend
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: guess-game
+        app.kubernetes.io/instance: guess-game
+        app.kubernetes.io/version: "1.1.0"
+        app.kubernetes.io/managed-by: Helm
+        helm.sh/chart: guess-game-1.0.0
+        app.kubernetes.io/component: backend
+      annotations:
+        # muda quando a configuração muda, e o Deployment recria os Pods
+        checksum/config: a2f986fb870149266cdc695d317fc777aada0d5a5378de3dba846078a2484cb9
+    spec:
+      serviceAccountName: guess-game-backend
+      automountServiceAccountToken: false
+      # espalha as réplicas entre os nós, quando possível
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    app.kubernetes.io/name: guess-game
+                    app.kubernetes.io/instance: guess-game
+                    app.kubernetes.io/component: backend
+      initContainers:
+        # o backend conecta no banco ao iniciar: espera o Postgres aceitar conexões
+        - name: wait-for-postgres
+          image: "postgres:18-alpine"
+          imagePullPolicy: IfNotPresent
+          command: ["sh", "-c", "until pg_isready -h guess-game-postgres -p 5432; do echo 'aguardando o postgres...'; sleep 2; done"]
+          securityContext:
+            runAsUser: 70
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits:   { cpu: 100m, memory: 64Mi }
+      containers:
+        - name: backend
+          image: "anapsdelfino/guess-game-backend:1.1.0"
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: guess-game-backend
+          env:
+            - name: FLASK_DB_USER
+              valueFrom: { secretKeyRef: { name: guess-game-postgres, key: POSTGRES_USER } }
+            - name: FLASK_DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: guess-game-postgres, key: POSTGRES_PASSWORD } }
+            - name: FLASK_DB_NAME
+              valueFrom: { secretKeyRef: { name: guess-game-postgres, key: POSTGRES_DB } }
+          ports:
+            - name: http
+              containerPort: 5000
+          startupProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 2
+            failureThreshold: 30
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            limits:
+              cpu: 500m
+              memory: 256Mi
+            requests:
+              cpu: 100m
+              memory: 128Mi
+          securityContext:
+            runAsUser: 10001
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - name: tmp           # o Gunicorn precisa de /tmp gravável
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+
+---
+# Source: guess-game/templates/frontend.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: guess-game-frontend
+  namespace: guess-game
+  labels:
+    app.kubernetes.io/name: guess-game
+    app.kubernetes.io/instance: guess-game
+    app.kubernetes.io/version: "1.1.0"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: guess-game-1.0.0
+    app.kubernetes.io/component: frontend
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: guess-game
+      app.kubernetes.io/instance: guess-game
+      app.kubernetes.io/component: frontend
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: guess-game
+        app.kubernetes.io/instance: guess-game
+        app.kubernetes.io/version: "1.1.0"
+        app.kubernetes.io/managed-by: Helm
+        helm.sh/chart: guess-game-1.0.0
+        app.kubernetes.io/component: frontend
+    spec:
+      serviceAccountName: guess-game-frontend
+      automountServiceAccountToken: false
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    app.kubernetes.io/name: guess-game
+                    app.kubernetes.io/instance: guess-game
+                    app.kubernetes.io/component: frontend
+      containers:
+        - name: nginx
+          image: "anapsdelfino/guess-game-frontend:1.1.0"
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet: { path: /nginx-health, port: http }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /nginx-health, port: http }
+            periodSeconds: 10
+          resources:
+            limits:
+              cpu: 200m
+              memory: 128Mi
+            requests:
+              cpu: 50m
+              memory: 32Mi
+          securityContext:
+            runAsUser: 101        # usuário nginx da imagem nginx-unprivileged
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - name: nginx-conf
+              mountPath: /etc/nginx/conf.d
+              readOnly: true
+            - name: tmp           # pid e cache do NGINX ficam em /tmp
+              mountPath: /tmp
+      volumes:
+        - name: nginx-conf
+          configMap:
+            name: guess-game-frontend-nginx
+        - name: tmp
+          emptyDir: {}
+
+---
+# Source: guess-game/templates/backend.yaml
+# HPA: cria e remove réplicas do backend conforme o uso de CPU (o metrics-server já vem no k3d).
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: guess-game-backend
+  namespace: guess-game
+  labels:
+    app.kubernetes.io/name: guess-game
+    app.kubernetes.io/instance: guess-game
+    app.kubernetes.io/version: "1.1.0"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: guess-game-1.0.0
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: guess-game-backend
+  minReplicas: 3
+  maxReplicas: 10
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 60   # padrão é 300 s; menor para a demonstração
+
+---
+# Source: guess-game/templates/frontend.yaml
+# HPA do frontend: no pico, o site também ganha réplicas.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: guess-game-frontend
+  namespace: guess-game
+  labels:
+    app.kubernetes.io/name: guess-game
+    app.kubernetes.io/instance: guess-game
+    app.kubernetes.io/version: "1.1.0"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: guess-game-1.0.0
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: guess-game-frontend
+  minReplicas: 3
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 60
+
+---
+# Source: guess-game/templates/postgres.yaml
+# StatefulSet: identidade estável e um PVC próprio. Os dados ficam fora do Pod.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: guess-game-postgres
+  namespace: guess-game
+  labels:
+    app.kubernetes.io/name: guess-game
+    app.kubernetes.io/instance: guess-game
+    app.kubernetes.io/version: "1.1.0"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: guess-game-1.0.0
+    app.kubernetes.io/component: postgres
+spec:
+  serviceName: guess-game-postgres
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: guess-game
+      app.kubernetes.io/instance: guess-game
+      app.kubernetes.io/component: postgres
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: guess-game
+        app.kubernetes.io/instance: guess-game
+        app.kubernetes.io/version: "1.1.0"
+        app.kubernetes.io/managed-by: Helm
+        helm.sh/chart: guess-game-1.0.0
+        app.kubernetes.io/component: postgres
+    spec:
+      serviceAccountName: guess-game-postgres
+      automountServiceAccountToken: false
+      securityContext:
+        runAsUser: 70          # usuário "postgres" da imagem alpine
+        runAsGroup: 70
+        fsGroup: 70
+      containers:
+        - name: postgres
+          image: "postgres:18-alpine"
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - secretRef:
+                name: guess-game-postgres
+          ports:
+            - name: postgres
+              containerPort: 5432
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -h 127.0.0.1 -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\""]
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -h 127.0.0.1 -U \"$POSTGRES_USER\""]
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 3
+          resources:
+            limits:
+              cpu: 500m
+              memory: 512Mi
+            requests:
+              cpu: 100m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            # Postgres 18+: a imagem oficial espera o volume em /var/lib/postgresql
+            - name: data
+              mountPath: /var/lib/postgresql
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 1Gi
+
+---
+# Source: guess-game/templates/backup.yaml
+# Backup diário: pg_dump compactado no PVC acima, mantendo os 7 mais recentes.
+# Rodar agora: kubectl create job -n guess-game --from=cronjob/guess-game-backup backup-agora
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: guess-game-backup
+  namespace: guess-game
+  labels:
+    app.kubernetes.io/name: guess-game
+    app.kubernetes.io/instance: guess-game
+    app.kubernetes.io/version: "1.1.0"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: guess-game-1.0.0
+    app.kubernetes.io/component: backup
+spec:
+  schedule: "0 3 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: guess-game
+            app.kubernetes.io/instance: guess-game
+            app.kubernetes.io/version: "1.1.0"
+            app.kubernetes.io/managed-by: Helm
+            helm.sh/chart: guess-game-1.0.0
+            app.kubernetes.io/component: backup
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext:
+            runAsUser: 70
+            runAsGroup: 70
+            fsGroup: 70
+          containers:
+            - name: pg-dump
+              image: "postgres:18-alpine"
+              imagePullPolicy: IfNotPresent
+              env:
+                - name: PGHOST
+                  value: guess-game-postgres
+                - name: PGUSER
+                  valueFrom: { secretKeyRef: { name: guess-game-postgres, key: POSTGRES_USER } }
+                - name: PGPASSWORD
+                  valueFrom: { secretKeyRef: { name: guess-game-postgres, key: POSTGRES_PASSWORD } }
+                - name: PGDATABASE
+                  valueFrom: { secretKeyRef: { name: guess-game-postgres, key: POSTGRES_DB } }
+              command:
+                - sh
+                - -c
+                - |
+                  set -eo pipefail
+                  FILE=/backup/guess-game-$(date +%Y%m%d-%H%M%S).sql.gz
+                  # --clean --if-exists: o arquivo recria as tabelas na restauração
+                  pg_dump --clean --if-exists | gzip > "$FILE"
+                  echo "backup criado: $FILE ($(du -h "$FILE" | cut -f1))"
+                  ls -1t /backup/*.sql.gz | tail -n +8 | xargs -r rm -v --
+                  echo "backups no disco:"; ls -lh /backup
+              resources:
+                limits:
+                  cpu: 200m
+                  memory: 256Mi
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+              securityContext:
+                readOnlyRootFilesystem: true
+                allowPrivilegeEscalation: false
+                runAsNonRoot: true
+                capabilities:
+                  drop: ["ALL"]
+                seccompProfile:
+                  type: RuntimeDefault
+              volumeMounts:
+                - name: backup
+                  mountPath: /backup
+          volumes:
+            - name: backup
+              persistentVolumeClaim:
+                claimName: guess-game-backup

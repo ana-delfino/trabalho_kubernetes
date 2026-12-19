@@ -1,0 +1,163 @@
+{{- if .Values.networkPolicies.enabled }}
+{{- $fe := include "gg.selector" (dict "ctx" . "component" "frontend") }}
+{{- $be := include "gg.selector" (dict "ctx" . "component" "backend") }}
+{{- $pg := include "gg.selector" (dict "ctx" . "component" "postgres") }}
+{{- $bk := include "gg.selector" (dict "ctx" . "component" "backup") }}
+{{- $test := include "gg.selector" (dict "ctx" . "component" "test") }}
+# O namespace sozinho não isola a rede. Por padrão, nenhum Pod do namespace recebe nem envia
+# tráfego; as políticas abaixo liberam só o necessário. (O k3s aplica NetworkPolicy com o kube-router.)
+#
+#   entrada:  qualquer origem → frontend:8080 → backend:5000 → postgres:5432 ← backup
+#   saída:    todos → DNS do cluster; frontend → backend; backend e backup → postgres; teste → frontend
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "gg.fullname" . }}-default-deny
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gg.labels" . | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress", "Egress"]
+---
+# Todos os Pods podem consultar o DNS do cluster (CoreDNS), senão nenhum nome de Service resolve
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "gg.fullname" . }}-allow-dns
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gg.labels" . | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes: ["Egress"]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - { protocol: UDP, port: 53 }
+        - { protocol: TCP, port: 53 }
+---
+# Frontend: recebe de qualquer origem (é a porta de entrada, via NodePort) e só sai para o backend
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "gg.fullname" . }}-frontend
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gg.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- $fe | nindent 6 }}
+  policyTypes: ["Ingress", "Egress"]
+  ingress:
+    - ports:
+        - port: 8080
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- $be | nindent 14 }}
+      ports:
+        - port: 5000
+---
+# Backend: recebe só do frontend e só sai para o banco
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "gg.fullname" . }}-backend
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gg.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- $be | nindent 6 }}
+  policyTypes: ["Ingress", "Egress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- $fe | nindent 14 }}
+      ports:
+        - port: 5000
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- $pg | nindent 14 }}
+      ports:
+        - port: 5432
+---
+# Postgres: recebe só do backend e do backup; não sai para lugar nenhum (além do DNS)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "gg.fullname" . }}-postgres
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gg.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- $pg | nindent 6 }}
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- $be | nindent 14 }}
+        - podSelector:
+            matchLabels:
+              {{- $bk | nindent 14 }}
+      ports:
+        - port: 5432
+---
+# Backup: só sai para o banco
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "gg.fullname" . }}-backup
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gg.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- $bk | nindent 6 }}
+  policyTypes: ["Egress"]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- $pg | nindent 14 }}
+      ports:
+        - port: 5432
+---
+# Pod do "helm test": só sai para o frontend
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "gg.fullname" . }}-test
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gg.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- $test | nindent 6 }}
+  policyTypes: ["Egress"]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- $fe | nindent 14 }}
+      ports:
+        - port: 8080
+{{- end }}

@@ -1,0 +1,179 @@
+{{- $name := printf "%s-backend" (include "gg.fullname" .) -}}
+{{- $pg := printf "%s-postgres" (include "gg.fullname" .) -}}
+# Configuração não sensível do backend (a senha vem do Secret do Postgres).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gg.labels" . | nindent 4 }}
+data:
+  FLASK_APP: run.py
+  FLASK_DB_TYPE: postgres
+  FLASK_DB_HOST: {{ $pg }}
+  FLASK_DB_PORT: "5432"
+  GUNICORN_CMD_ARGS: {{ .Values.backend.gunicornArgs | quote }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gg.labels" . | nindent 4 }}
+    app.kubernetes.io/component: backend
+spec:
+  type: ClusterIP           # só acessível dentro do cluster; o NGINX do frontend faz o proxy
+  selector:
+    {{- include "gg.selector" (dict "ctx" . "component" "backend") | nindent 4 }}
+  ports:
+    - name: http
+      port: 5000
+      targetPort: http
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gg.labels" . | nindent 4 }}
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gg.labels" . | nindent 4 }}
+    app.kubernetes.io/component: backend
+spec:
+  {{- if not .Values.backend.hpa.enabled }}
+  replicas: {{ .Values.backend.replicas }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "gg.selector" (dict "ctx" . "component" "backend") | nindent 6 }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }
+  template:
+    metadata:
+      labels:
+        {{- include "gg.labels" . | nindent 8 }}
+        app.kubernetes.io/component: backend
+      annotations:
+        # muda quando a configuração muda, e o Deployment recria os Pods
+        checksum/config: {{ printf "%s%s" .Values.backend.gunicornArgs .Values.postgres.auth.user | sha256sum }}
+    spec:
+      serviceAccountName: {{ $name }}
+      automountServiceAccountToken: false
+      # espalha as réplicas entre os nós, quando possível
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    {{- include "gg.selector" (dict "ctx" . "component" "backend") | nindent 20 }}
+      initContainers:
+        # o backend conecta no banco ao iniciar: espera o Postgres aceitar conexões
+        - name: wait-for-postgres
+          image: "{{ .Values.postgres.image.repository }}:{{ .Values.postgres.image.tag }}"
+          imagePullPolicy: IfNotPresent
+          command: ["sh", "-c", "until pg_isready -h {{ $pg }} -p 5432; do echo 'aguardando o postgres...'; sleep 2; done"]
+          securityContext:
+            runAsUser: 70
+            readOnlyRootFilesystem: true
+            {{- include "gg.containerSecurity" . | nindent 12 }}
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits:   { cpu: 100m, memory: 64Mi }
+      containers:
+        - name: backend
+          image: {{ include "gg.image" (dict "ctx" . "image" .Values.backend.image) | quote }}
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: {{ $name }}
+          env:
+            - name: FLASK_DB_USER
+              valueFrom: { secretKeyRef: { name: {{ $pg }}, key: POSTGRES_USER } }
+            - name: FLASK_DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ $pg }}, key: POSTGRES_PASSWORD } }
+            - name: FLASK_DB_NAME
+              valueFrom: { secretKeyRef: { name: {{ $pg }}, key: POSTGRES_DB } }
+          ports:
+            - name: http
+              containerPort: 5000
+          startupProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 2
+            failureThreshold: 30
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            {{- toYaml .Values.backend.resources | nindent 12 }}
+          securityContext:
+            runAsUser: 10001
+            readOnlyRootFilesystem: true
+            {{- include "gg.containerSecurity" . | nindent 12 }}
+          volumeMounts:
+            - name: tmp           # o Gunicorn precisa de /tmp gravável
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+{{- if .Values.backend.hpa.enabled }}
+---
+# HPA: cria e remove réplicas do backend conforme o uso de CPU (o metrics-server já vem no k3d).
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gg.labels" . | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ $name }}
+  minReplicas: {{ .Values.backend.hpa.minReplicas }}
+  maxReplicas: {{ .Values.backend.hpa.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ .Values.backend.hpa.targetCPUUtilizationPercentage }}
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 60   # padrão é 300 s; menor para a demonstração
+{{- end }}
+---
+# PDB: numa manutenção de nó (kubectl drain), no máximo 1 réplica do backend sai por vez.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gg.labels" . | nindent 4 }}
+spec:
+  maxUnavailable: {{ .Values.backend.pdb.maxUnavailable }}
+  selector:
+    matchLabels:
+      {{- include "gg.selector" (dict "ctx" . "component" "backend") | nindent 6 }}

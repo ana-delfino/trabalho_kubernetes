@@ -1,0 +1,34 @@
+# Pod auxiliar para listar e restaurar os backups do PVC guess-game-backup (ver README).
+# kubectl apply -f k8s/exemplos/ler-backup.yaml
+# Não tem acesso à rede (NetworkPolicy padrão do namespace); só lê o disco.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: ler-backup
+  namespace: guess-game
+spec:
+  automountServiceAccountToken: false
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 70
+    runAsGroup: 70
+    seccompProfile: { type: RuntimeDefault }
+  containers:
+    - name: leitor
+      image: postgres:18-alpine
+      command: ["sleep", "3600"]
+      resources:
+        requests: { cpu: 10m, memory: 16Mi }
+        limits: { cpu: 100m, memory: 64Mi }
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: { drop: ["ALL"] }
+      volumeMounts:
+        - name: backup
+          mountPath: /backup
+          readOnly: true
+  volumes:
+    - name: backup
+      persistentVolumeClaim:
+        claimName: guess-game-backup
