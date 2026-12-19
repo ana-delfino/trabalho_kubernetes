@@ -386,12 +386,3 @@ scripts/
   build-and-push.sh        gera e publica as imagens amd64/arm64 no Docker Hub
   render-manifests.sh      regenera k8s/manifests a partir do chart
 ```
-
-### Reconstruir as imagens (opcional)
-
-Não é necessário para rodar o projeto. Só se o código mudar:
-
-```bash
-docker login
-DOCKERHUB_USER=anapsdelfino VERSION=1.2.0 ./scripts/build-and-push.sh
-```
