@@ -7,7 +7,7 @@ A documentação original do jogo está em [README-REPO-JOGO.md](README-REPO-JOG
 
 - Imagens (amd64 e arm64, sem necessidade de rebuild):
   - [`anapsdelfino/guess-game-backend:1.1.0`](https://hub.docker.com/r/anapsdelfino/guess-game-backend)
-  - [`anapsdelfino/guess-game-frontendA documentação original do jogo está em [README-REPO-JOGO.md](README-REPO-JOGO.md).:1.1.0`](https://hub.docker.com/r/anapsdelfino/guess-game-frontend)
+  - [`anapsdelfino/guess-game-frontend:1.1.0`](https://hub.docker.com/r/anapsdelfino/guess-game-frontend)
 
 
 ## Arquitetura
