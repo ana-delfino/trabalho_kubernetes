@@ -351,25 +351,7 @@ k3d cluster delete guess-game
 > O `helm uninstall` mantém de propósito o Secret, o PVC do banco e o PVC de backups. Assim, uma
 > reinstalação encontra os mesmos dados e a mesma senha. Para apagar tudo, remova o namespace.
 
-## Comparação com a proposta de boas práticas
 
-O projeto aplica o que a proposta Dia 0, Dia 1 e Dia 2 recomenda e cabe num k3d local. O que depende de
-infraestrutura de produção ficou de fora de propósito, e a tabela explica como seria.
-
-| A proposta pede | Aqui | Em produção |
-|---|---|---|
-| Só a API acessa o banco | NetworkPolicy de entrada e de saída; DNS liberado | Igual |
-| Container sem root e imagem com versão, recusados na entrada | Pod Security Admission `restricted` e ValidatingAdmissionPolicy | Igual |
-| HPA com alvo de 70% no site e na API | Os dois HPAs | Igual, mais Cluster Autoscaler ou Karpenter para criar nós |
-| 3 réplicas do site e da API | 3 de cada, espalhadas por nó | Espalhadas por 3 zonas (`topology.kubernetes.io/zone`) |
-| PodDisruptionBudget | Backend e frontend | Igual |
-| Namespace, cota e identidade por aplicação | Namespace, ResourceQuota, LimitRange e ServiceAccount sem token | Também RBAC por time |
-| Chart padrão | Helm chart com versões no `values.yaml` e `helm rollback` | Aplicado por uma esteira de CI/CD a partir do Git |
-| Disco por PVC, com backup | PVC `local-path` e CronJob de `pg_dump` em outro PVC | Disco do provedor ou storage da empresa, fora do nó, com snapshot e cópia fora do cluster |
-| Senha em cofre | Secret com senha aleatória, fora do Git | Cofre externo (ex.: Vault ou o do provedor) |
-| Banco com réplica em outra zona | 1 réplica | Réplica em outra zona ou banco gerenciado fora do cluster |
-| Balanceador e Gateway API | NodePort, que o trabalho permite | Service LoadBalancer e Gateway API |
-| Métricas e logs antes da primeira aplicação | Só o metrics-server | Prometheus, Grafana e coleta de logs |
 
 ## Estrutura do repositório
 
